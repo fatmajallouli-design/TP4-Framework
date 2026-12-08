@@ -6,6 +6,20 @@
 
 <h1>Index</h1>
 
+@if (TempData["GenreSuccess"] is string message)
+{
+    <div class="alert alert-success" role="alert">
+        @message
+    </div>
+}
+
+@if (TempData["GenreError"] is string error)
+{
+    <div class="alert alert-danger" role="alert">
+        @error
+    </div>
+}
+
 <p>
     <a asp-action="Create">Create New</a>
 </p>
@@ -24,7 +38,14 @@
             <td>
                 @Html.DisplayFor(model => item.Name)
             </td>
-           
+            <td>
+                @if (User.IsInRole("Admin"))
+                {
+                    <form asp-action="Delete" asp-route-id="@item.Id" method="post" class="d-inline">
+                        <button type="submit" class="btn btn-sm btn-outline-danger">Supprimer</button>
+                    </form>
+                }
+            </td>
         </tr>
 }
     </tbody>

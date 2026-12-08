@@ -50,7 +50,6 @@ public class RegistrationService(
             });
         }
 
-        // Compensation
         if (customerCreated)
         {
             try

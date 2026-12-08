@@ -5,6 +5,9 @@
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
 	  <UserSecretsId>28655c3d-211b-467e-ba46-ef36ba8c8b4e</UserSecretsId>
+		<!-- Avertissement NuGet (paquet NuGet.Packaging, vulnérabilité faible, venant de l'outil de génération de code) :
+		     il bloquait Add-Migration / Update-Database dans la Console du Gestionnaire de package -->
+		<NoWarn>$(NoWarn);NU1901</NoWarn>
   </PropertyGroup>
 
 	<ItemGroup>

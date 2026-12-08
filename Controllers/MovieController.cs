@@ -1,10 +1,8 @@
-﻿using ASPCoreFirstApp.Data;
-using ASPCoreFirstApp.Models;
+﻿using ASPCoreFirstApp.Models;
 using ASPCoreFirstApp.Services;
 using ASPCoreFirstApp.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 
 namespace ASPCoreFirstApp.Controllers
@@ -12,19 +10,17 @@ namespace ASPCoreFirstApp.Controllers
     public class MovieController : Controller
     {
         // ==========================================================
-        // Injection de dépendances
-        //   _db      : catalogue SQL Server (TP2)
-        //   _rentals : service de location, 2 bases (TP3 - 4.2)
-        //   _reviews : service des avis, MongoDB (TP3 - 5)
+        // Injection de dépendances (TP4 : plus aucun DbContext ici)
+        //   _movies  : service du catalogue (IMovieService → IMovieRepository → ApplicationDbContext)
+        //   _reviews : service des avis (ReviewService → IReviewRepository → MongoDB)
+        //   La location passe par RentalController (TP4 II.5).
         // ==========================================================
-        private readonly ApplicationDbContext _db;
-        private readonly RentalService _rentals;
+        private readonly IMovieService _movies;
         private readonly ReviewService _reviews;
 
-        public MovieController(ApplicationDbContext db, RentalService rentals, ReviewService reviews)
+        public MovieController(IMovieService movies, ReviewService reviews)
         {
-            _db = db;
-            _rentals = rentals;
+            _movies = movies;
             _reviews = reviews;
         }
 
@@ -93,30 +89,10 @@ namespace ASPCoreFirstApp.Controllers
             ViewData["NameSort"] = string.IsNullOrEmpty(sortOrder) ? "name_desc" : "";
             ViewData["GenreSort"] = sortOrder == "genre" ? "genre_desc" : "genre";
 
-            IQueryable<Movie> query = _db.Movies
-                                         .Include(m => m.Genre)
-                                         .AsNoTracking();
-
-            query = sortOrder switch
-            {
-                "name_desc" => query.OrderByDescending(m => m.Name),
-                "genre" => query.OrderBy(m => m.Genre!.Name),
-                "genre_desc" => query.OrderByDescending(m => m.Genre!.Name),
-                _ => query.OrderBy(m => m.Name)
-            };
-
-            // compter et calculer le nombre de pages
-            int total = await query.CountAsync();
-            int totalPages = (int)Math.Ceiling(total / (double)pageSize);
-
-            // protéger contre les numéros de page absurdes
-            if (page < 1) page = 1;
-            if (totalPages > 0 && page > totalPages) page = totalPages;
-
-            // ne prendre que les films de la page demandée
-            var movies = await query.Skip((page - 1) * pageSize)
-                                    .Take(pageSize)
-                                    .ToListAsync();
+            // Tri + pagination faits dans le service (TP4)
+            var (movies, currentPage, totalPages) =
+                await _movies.GetPageAsync(sortOrder, page, pageSize);
+            page = currentPage;
 
             ViewData["Page"] = page;
             ViewData["TotalPages"] = totalPages;
@@ -128,9 +104,7 @@ namespace ASPCoreFirstApp.Controllers
         // TP2 - liste déroulante des genres (Create et Edit)
         private async Task LoadGenresAsync(Guid? selectedId = null)
         {
-            var genres = await _db.Genres.AsNoTracking()
-                                         .OrderBy(g => g.Name)
-                                         .ToListAsync();
+            var genres = await _movies.GetGenresAsync();
 
             ViewBag.Genres = new SelectList(genres, "Id", "Name", selectedId);
         }
@@ -142,7 +116,7 @@ namespace ASPCoreFirstApp.Controllers
         {
             if (id == null) return NotFound();
 
-            var movie = await _db.Movies.FindAsync(id);
+            var movie = await _movies.GetByIdAsync(id.Value);
             if (movie == null) return NotFound();
 
             await LoadGenresAsync(movie.GenreId);
@@ -163,8 +137,9 @@ namespace ASPCoreFirstApp.Controllers
                 return View(movie);
             }
 
-            _db.Movies.Update(movie);
-            await _db.SaveChangesAsync();
+            bool updated = await _movies.UpdateAsync(movie);
+            if (!updated) return NotFound();
+
             return RedirectToAction(nameof(Index));
         }
 
@@ -174,9 +149,7 @@ namespace ASPCoreFirstApp.Controllers
         {
             if (id == null) return NotFound();
 
-            var movie = await _db.Movies.Include(m => m.Genre)
-                                        .AsNoTracking()
-                                        .FirstOrDefaultAsync(m => m.Id == id);
+            var movie = await _movies.GetWithGenreAsync(id.Value);
             if (movie == null) return NotFound();
 
             return View(movie);
@@ -188,12 +161,7 @@ namespace ASPCoreFirstApp.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            var movie = await _db.Movies.FindAsync(id);
-            if (movie != null)
-            {
-                _db.Movies.Remove(movie);
-                await _db.SaveChangesAsync();
-            }
+            await _movies.DeleteAsync(id);
             return RedirectToAction(nameof(Index));
         }
 
@@ -212,7 +180,7 @@ namespace ASPCoreFirstApp.Controllers
         }
 
         // TP3 - 4.1 Ajout d'un film (POST)
-        //   genres depuis ApplicationDbContext, validation en français,
+        //   genres du catalogue (via IMovieService), validation en français,
         //   IsAvailable = true, anti-falsification, redirection vers Index
         [Authorize(Roles = "Admin")]
         [HttpPost]
@@ -232,30 +200,12 @@ namespace ASPCoreFirstApp.Controllers
                 return View(movie);
             }
 
-            movie.IsAvailable = true;   // jamais saisi par l'utilisateur
-
-            _db.Movies.Add(movie);
-            await _db.SaveChangesAsync();
+            // IsAvailable = true est positionné dans le service
+            await _movies.CreateAsync(movie);
             return RedirectToAction(nameof(Index));
         }
 
-        // TP3 - 4.2 Location d'un film (opération sur deux bases)
-        //   appelle RentalService, message d'erreur en cas d'échec
-        //[HttpPost]
-        //[ValidateAntiForgeryToken]
-        //public async Task<IActionResult> Rent(int id, int customerId)
-        //{
-          //  var (success, error) = await _rentals.RentAsync(id, customerId);
-
-            //if (success)
-            //{
-              //  TempData["Success"] = "Film loué avec succès.";
-                //return RedirectToAction(nameof(Index));
-            //}
-
-            //TempData["Error"] = error;
-            //return RedirectToAction(nameof(Details), new { id });
-        //}
+        // TP3 - 4.2 Location d'un film : déplacée dans RentalController.Louer (TP4 II.5)
 
         // TP3 - 5. Details : film (SQL Server) + avis et moyenne (MongoDB)
         //   via MovieDetailsViewModel
@@ -267,16 +217,11 @@ namespace ASPCoreFirstApp.Controllers
                 return NotFound();
 
             // 1. Charger le film depuis SQL Server
-            var movie = await _db.Movies.Include(m => m.Genre)
-                                        .AsNoTracking()
-                                        .FirstOrDefaultAsync(m => m.Id == id);
+            var movie = await _movies.GetWithGenreAsync(id.Value);
             if (movie == null)
                 return NotFound();
 
-            // 2. Les clients pour le bouton « Louer » (4.2)
-            //ViewBag.Customers = new SelectList(await _rentals.GetCustomersAsync(), "Id", "Name");
-
-            // 3. Charger les avis et la moyenne depuis MongoDB
+            // 2. Charger les avis et la moyenne depuis MongoDB
             var vm = new MovieDetailsViewModel
             {
                 Movie = movie,
@@ -285,7 +230,7 @@ namespace ASPCoreFirstApp.Controllers
                 NewReview = new Review { MovieId = movie.Id }
             };
 
-            // 4. Transmettre à la vue
+            // 3. Transmettre à la vue
             return View(vm);
         }
 

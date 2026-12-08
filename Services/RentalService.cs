@@ -1,71 +1,66 @@
-﻿using ASPCoreFirstApp.Data;
-using ASPCoreFirstApp.Models;
+﻿using ASPCoreFirstApp.Models;
 using Microsoft.EntityFrameworkCore;
 using ASPCoreFirstApp.Repositories;
 using ASPCoreFirstApp.ViewModels;
 
 namespace ASPCoreFirstApp.Services
 {
+    // RentalController → RentalService → repositories → RentalDbContext / ApplicationDbContext
+    // TP4 : le service ne touche plus directement aux DbContext, il passe par les repositories.
     public class RentalService : IRentalService
     {
-        private readonly ApplicationDbContext _catalog;
-        private readonly RentalDbContext _rental;
-        private readonly IGenericRepository<Rental> _rentals;
-        private readonly IMovieRepository _movies;
-        private readonly IGenericRepository<Customer> _customers;
+        private readonly IGenericRepository<Rental> _rentals;      // RentalDbContext
+        private readonly IMovieRepository _movies;                 // ApplicationDbContext
+        private readonly IGenericRepository<Customer> _customers;  // RentalDbContext
 
         public RentalService(
-            ApplicationDbContext catalog,
-            RentalDbContext rental,
             IGenericRepository<Rental> rentals,
             IMovieRepository movies,
             IGenericRepository<Customer> customers)
         {
-            _catalog = catalog;
-            _rental = rental;
-            //pour TP4
             _rentals = rentals;
             _movies = movies;
             _customers = customers;
         }
 
+        // II.5 : louer un film (opération sur DEUX bases)
         public async Task<(bool Success, string? Error)> RentAsync(int movieId, int customerId)
         {
-            
-            var movie = await _catalog.Movies.FindAsync(movieId);
+            // 1. Vérifier le film (catalogue) et le client (location)
+            var movie = await _movies.GetByIdAsync(movieId);
             if (movie == null)
                 return (false, "Film introuvable.");
 
             if (!movie.IsAvailable)
                 return (false, "Ce film est déjà loué.");
 
-            bool customerExists = await _rental.Customers.AnyAsync(c => c.Id == customerId);
+            bool customerExists = await _customers.Query().AnyAsync(c => c.Id == customerId);
             if (!customerExists)
                 return (false, "Client introuvable.");
 
+            // 2. Catalogue : IsAvailable = false
+            //    [ConcurrencyCheck] → UPDATE ... WHERE Id = @id AND IsAvailable = 1
+            //    Si un autre client a loué le film entre-temps → 0 ligne → exception (Q10)
             movie.IsAvailable = false;
-
             try
             {
-                await _catalog.SaveChangesAsync();
+                await _movies.SaveChangesAsync();
             }
             catch (DbUpdateConcurrencyException)
             {
-                return (false, "Ce film vient d’être loué ou retiré du catalogue.");
+                return (false, "Ce film vient d’être loué par un autre client.");
             }
 
-            await _catalog.SaveChangesAsync();
-
-
+            // 3. Location : nouvelle ligne Rental
             try
             {
-                _rental.Rentals.Add(new Rental
+                await _rentals.AddAsync(new Rental
                 {
                     MovieId = movieId,
                     CustomerId = customerId,
                     RentedAt = DateTime.Now
                 });
-                await _rental.SaveChangesAsync();
+                await _rentals.SaveChangesAsync();
 
                 return (true, null);
             }
@@ -73,14 +68,14 @@ namespace ASPCoreFirstApp.Services
             {
                 // 4. Compensation : on annule la modification du catalogue
                 movie.IsAvailable = true;
-                await _catalog.SaveChangesAsync();
+                await _movies.SaveChangesAsync();
 
                 return (false, "Erreur lors de l'enregistrement de la location. Le film reste disponible.");
             }
         }
 
         public Task<List<Customer>> GetCustomersAsync() =>
-            _rental.Customers.AsNoTracking().OrderBy(c => c.Name).ToListAsync();
+            _customers.Query().AsNoTracking().OrderBy(c => c.Name).ToListAsync();
 
 
         //requete 9

@@ -17,6 +17,11 @@ namespace ASPCoreFirstApp.Repositories
                     .SortByDescending(r => r.CreatedAt)
                     .ToListAsync();
 
+        public Task<List<Review>> GetAllAsync() =>
+            _reviews.Find(_ => true)
+                    .SortByDescending(r => r.CreatedAt)
+                    .ToListAsync();
+
         public Task AddAsync(Review review) =>
             _reviews.InsertOneAsync(review);
 

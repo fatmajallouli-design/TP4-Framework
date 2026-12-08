@@ -52,15 +52,18 @@ builder.Services.AddSingleton(sp =>
     return database.GetCollection<Review>("reviews");
 });
 
-// Services métier
-builder.Services.AddScoped<RentalService>();
-builder.Services.AddScoped<ReviewService>();
+// Services métier (Controller → Service)
 builder.Services.AddScoped<IMovieService, MovieService>();
-builder.Services.AddScoped<IRentalService>(sp => sp.GetRequiredService<RentalService>());
+builder.Services.AddScoped<IGenreService, GenreService>();
+builder.Services.AddScoped<ICustomerService, CustomerService>();
+builder.Services.AddScoped<IRentalService, RentalService>();
+builder.Services.AddScoped<ReviewService>();
 builder.Services.AddScoped<RegistrationService>();
 
-//Repository
+// Repositories (Service → Repository → DbContext)
+// Q1 : le générique seul n'est pas enregistré, car il ne saurait pas quel DbContext prendre :
 //builder.Services.AddScoped(typeof(IGenericRepository<>), typeof(GenericRepository<>));
+// → repository spécifique pour Movie, et fabrique qui indique le bon contexte pour les autres entités
 builder.Services.AddScoped<IMovieRepository, MovieRepository>();
 builder.Services.AddScoped<IReviewRepository, ReviewRepository>();
 builder.Services.AddScoped<IGenericRepository<Genre>>(sp =>
@@ -69,6 +72,8 @@ builder.Services.AddScoped<IGenericRepository<Rental>>(sp =>
     new GenericRepository<Rental>(sp.GetRequiredService<RentalDbContext>()));
 builder.Services.AddScoped<IGenericRepository<Customer>>(sp =>
     new GenericRepository<Customer>(sp.GetRequiredService<RentalDbContext>()));
+builder.Services.AddScoped<IGenericRepository<MembershipType>>(sp =>
+    new GenericRepository<MembershipType>(sp.GetRequiredService<RentalDbContext>()));
 
 
 
@@ -87,8 +92,10 @@ if (!app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseRouting();
 
+
 app.UseAuthentication();
 app.UseAuthorization();
+
 
 app.MapStaticAssets();
 
@@ -97,6 +104,7 @@ app.MapControllerRoute(
     pattern: "{controller=Home}/{action=Index}/{id?}")
     .WithStaticAssets();
 
+// I.5 : décommenter pour afficher le SQL de la requête n°4 (ToQueryString) dans la console
 //using (var scope = app.Services.CreateScope())
 //{
 //var service = (MovieService)scope.ServiceProvider

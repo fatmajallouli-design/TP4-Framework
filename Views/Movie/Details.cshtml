@@ -6,22 +6,23 @@
 <p>Genre : @Model.Movie.Genre?.Name</p>
 <p>Disponible : @(Model.Movie.IsAvailable ? "Oui" : "Non")</p>
 
-@if (TempData["Success"] != null)
+@if (TempData["Success"] is string success)
 {
-    <div class="alert alert-success">@TempData["Success"]</div>
-}
-@if (TempData["Error"] != null)
-{
-    <div class="alert alert-danger">@TempData["Error"]</div>
+    <div class="alert alert-success">@success</div>
 }
 
-@* ===== Location (partie 4.2) ===== *@
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@* Location *@
 @if (!Model.Movie.IsAvailable)
 {
-    
     <p>Ce film est actuellement loué.</p>
 }
-else if (User.Identity?.IsAuthenticated == true)
+
+@if (User.Identity?.IsAuthenticated == true)
 {
     <form asp-controller="Rental"
           asp-action="Louer"
@@ -30,19 +31,21 @@ else if (User.Identity?.IsAuthenticated == true)
         <button type="submit" class="btn btn-success">Louer</button>
     </form>
 }
-else
+else if (Model.Movie.IsAvailable)
 {
     <p>Connecte-toi pour louer ce film.</p>
 }
 
 <hr />
 
-@* ===== Avis (MongoDB) ===== *@
+@* Avis (MongoDB) *@
 <h3>
     Avis
     @if (Model.AverageRating.HasValue)
     {
-        <small class="text-muted">— moyenne : @Model.AverageRating.Value.ToString("0.0") / 5 (@Model.Reviews.Count avis)</small>
+        <small class="text-muted">
+            — moyenne : @Model.AverageRating.Value.ToString("0.0") / 5 (@Model.Reviews.Count avis)
+        </small>
     }
 </h3>
 
@@ -54,17 +57,16 @@ else
 @foreach (var r in Model.Reviews)
 {
     <div class="border rounded p-2 mb-2">
-        
         @if (r.Rating.HasValue)
         {
             <span> — @r.Rating / 5</span>
         }
 
-        @* Champs facultatifs : affichés seulement s'ils existent *@
         @if (r.Spoiler == true)
         {
             <span class="badge bg-warning text-dark">Spoiler</span>
         }
+
         @if (r.Language != null)
         {
             <span class="badge bg-secondary">@r.Language</span>
@@ -83,17 +85,17 @@ else
             }
         }
 
-        <small class="text-muted d-block">@r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</small>
+        <small class="text-muted d-block">
+            @r.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+        </small>
     </div>
 }
 
-@* ===== Formulaire « Donner un avis » ===== *@
+@* Formulaire « Donner un avis » *@
 <h4 class="mt-4">Donner un avis</h4>
 
 <form asp-action="AddReview" method="post">
     <input type="hidden" asp-for="NewReview.MovieId" />
-
-    
 
     <div class="mb-2">
         <label class="form-label">Note</label>
@@ -126,7 +128,8 @@ else
     </div>
 
     <div class="form-check mb-3">
-        <input type="checkbox" name="NewReview.Spoiler" value="true" class="form-check-input" id="spoiler" />
+        <input type="checkbox" name="NewReview.Spoiler" value="true"
+               class="form-check-input" id="spoiler" />
         <label class="form-check-label" for="spoiler">Contient un spoiler</label>
     </div>
 

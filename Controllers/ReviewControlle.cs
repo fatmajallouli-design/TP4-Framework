@@ -1,15 +1,15 @@
-﻿
-using Microsoft.AspNetCore.Mvc;
-using MongoDB.Driver;
+﻿using Microsoft.AspNetCore.Mvc;
 using ASPCoreFirstApp.Models;
+using ASPCoreFirstApp.Services;
 
 namespace ASPCoreFirstApp.Controllers
 {
+    // TP4 : le contrôleur passe par ReviewService → IReviewRepository → MongoDB
     public class ReviewController : Controller
     {
-        private readonly IMongoCollection<Review> _reviews;
+        private readonly ReviewService _reviews;
 
-        public ReviewController(IMongoCollection<Review> reviews)
+        public ReviewController(ReviewService reviews)
         {
             _reviews = reviews;
         }
@@ -17,10 +17,7 @@ namespace ASPCoreFirstApp.Controllers
         // Afficher tous les avis
         public async Task<IActionResult> Index()
         {
-            var reviews = await _reviews
-                .Find(_ => true)
-                .ToListAsync();
-
+            var reviews = await _reviews.GetAllAsync();
             return View(reviews);
         }
 
@@ -38,7 +35,7 @@ namespace ASPCoreFirstApp.Controllers
             if (!ModelState.IsValid)
                 return View(review);
 
-            await _reviews.InsertOneAsync(review);
+            await _reviews.AddAsync(review);
 
             return RedirectToAction(nameof(Index));
         }
